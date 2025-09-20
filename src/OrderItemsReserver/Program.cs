@@ -5,15 +5,15 @@ using OrderItemsReserver.Models;
 
 var host = new HostBuilder()
     .ConfigureFunctionsWebApplication()
-    .ConfigureServices(services =>
+    .ConfigureServices((ctx, services) =>
     {
-        var conn = Environment.GetEnvironmentVariable("OrdersBlobConnection");
-        services.AddSingleton(new BlobServiceClient(conn));
-        services.Configure<OrdersOptions>(opts =>
-        {
-            var name = Environment.GetEnvironmentVariable("OrdersContainerName");
-            if (!string.IsNullOrWhiteSpace(name)) opts.ContainerName = name!;
-        });
+        // BlobServiceClient from configuration
+        var blobCs = ctx.Configuration["Blob:ConnectionString"]
+                     ?? throw new InvalidOperationException("Blob:ConnectionString is missing");
+        services.AddSingleton(new BlobServiceClient(blobCs));
+
+        // Bind OrdersOptions from configuration (Orders:ContainerName)
+        services.Configure<OrdersOptions>(ctx.Configuration.GetSection("Orders"));
     })
     .Build();
 

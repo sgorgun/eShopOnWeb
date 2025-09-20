@@ -11,6 +11,9 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Web.Interfaces;
 using Microsoft.eShopWeb.Web.Delivery;
 using System.ComponentModel.DataAnnotations;
+using Microsoft.eShopWeb.Web.Services;
+using DeliveryOrderItemDto = Microsoft.eShopWeb.Web.Delivery.OrderItemDto;
+using ReserveOrderItemDto = Microsoft.eShopWeb.Web.Services.OrderItemDto;
 
 namespace Microsoft.eShopWeb.Web.Pages.Basket;
 
@@ -23,6 +26,7 @@ public class CheckoutModel : PageModel
     private readonly IBasketViewModelService _basketViewModelService;
     private readonly IAppLogger<CheckoutModel> _logger;
     private readonly IOrderDeliveryNotifier _deliveryNotifier;
+    private readonly IReserveOrderPublisher _reservePublisher;
 
     private string? _username = null;
 
@@ -32,7 +36,8 @@ public class CheckoutModel : PageModel
         SignInManager<ApplicationUser> signInManager,
         IOrderService orderService,
         IAppLogger<CheckoutModel> logger,
-        IOrderDeliveryNotifier deliveryNotifier)
+        IOrderDeliveryNotifier deliveryNotifier,
+        IReserveOrderPublisher reservePublisher)
     {
         _basketService = basketService;
         _signInManager = signInManager;
@@ -40,6 +45,7 @@ public class CheckoutModel : PageModel
         _basketViewModelService = basketViewModelService;
         _logger = logger;
         _deliveryNotifier = deliveryNotifier;
+        _reservePublisher = reservePublisher;
     }
 
     public BasketViewModel BasketModel { get; private set; } = new();
@@ -78,6 +84,16 @@ public class CheckoutModel : PageModel
             var address = new Address(Address1, City, State, Country, ZipCode);
             var createdOrderId = await _orderService.CreateOrderAsync(BasketModel.Id, address);
 
+            // Publish reservation command (Service Bus)
+            var customerEmail = User?.Identity?.Name ?? "unknown@local";
+            var itemsToReserve = BasketModel.Items
+                .Select(i => new ReserveOrderItemDto(i.CatalogItemId, i.Quantity))
+                .ToList();
+
+            await _reservePublisher.PublishAsync(
+                new ReserveOrderItemsCommand(createdOrderId.ToString(), customerEmail, itemsToReserve),
+                ct);
+
             // 3) DTO for delivery service
             var finalPrice = BasketModel.Items.Sum(i => i.UnitPrice * i.Quantity);
             var dto = new DeliveryOrderDto
@@ -90,7 +106,7 @@ public class CheckoutModel : PageModel
                 ShippingAddress = new ShippingAddressDto(
                     FullName, PhoneNumber, Address1, Address2, City, State, ZipCode, Country),
                 Items = BasketModel.Items
-                    .Select(i => new OrderItemDto(i.CatalogItemId, i.ProductName ?? string.Empty, i.UnitPrice, i.Quantity))
+                    .Select(i => new DeliveryOrderItemDto(i.CatalogItemId, i.ProductName ?? string.Empty, i.UnitPrice, i.Quantity))
                     .ToList()
             };
 
