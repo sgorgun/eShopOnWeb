@@ -15,7 +15,7 @@ public sealed class HttpOrderReservationService(HttpClient http, ILogger<HttpOrd
         var payload = new
         {
             orderId = order.Id,
-            items = order.OrderItems.Select(i => new { itemId = i.Id, quantity = i.Units })
+            items = order.OrderItems.Select(i => new { itemId = i.ItemOrdered.CatalogItemId, quantity = i.Units })
         };
 
         using var resp = await _http.PostAsJsonAsync("/api/reserve", payload, cancellationToken);

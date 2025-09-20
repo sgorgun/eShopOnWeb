@@ -15,4 +15,6 @@ public sealed class OrderItemDto
 public sealed class OrdersOptions
 {
     public string ContainerName { get; set; } = "orders";
+    // Optional Logic App (or any webhook) endpoint used as a fallback if blob upload fails
+    public string? FallbackWebhookUrl { get; set; }
 }

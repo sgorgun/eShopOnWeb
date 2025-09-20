@@ -14,6 +14,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Web.Delivery;
 using Microsoft.AspNetCore.HttpOverrides;
+using Azure.Messaging.ServiceBus;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -59,17 +60,34 @@ builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
 builder.Services.AddCoreServices(builder.Configuration);
 builder.Services.AddWebServices(builder.Configuration);
 
-// IOrderReservationService HttpClient
-var cfg = builder.Configuration.GetSection("OrderItemsReserver");
-builder.Services.AddHttpClient<IOrderReservationService, HttpOrderReservationService>((sp, client) =>
+// IOrderReservationService wiring
+var orderReserverCfg = builder.Configuration.GetSection("OrderReservation");
+var mode = orderReserverCfg["Mode"] ?? "Http"; // Http or ServiceBus
+if (string.Equals(mode, "ServiceBus", StringComparison.OrdinalIgnoreCase))
 {
-    var baseUrl = cfg["BaseUrl"]!;
-    client.BaseAddress = new Uri(baseUrl);
+    var connectionString = orderReserverCfg["ServiceBusConnection"];
+    var entityName = orderReserverCfg["EntityName"]; // queue or topic
+    if (string.IsNullOrWhiteSpace(connectionString) || string.IsNullOrWhiteSpace(entityName))
+    {
+        throw new InvalidOperationException("OrderReservation:ServiceBusConnection and EntityName must be configured when Mode=ServiceBus.");
+    }
 
-    var key = cfg["FunctionKey"];
-    if (!string.IsNullOrWhiteSpace(key))
-        client.DefaultRequestHeaders.Add("x-functions-key", key);
-});
+    builder.Services.AddSingleton(new ServiceBusReserveOrderPublisher(connectionString!, entityName!));
+    builder.Services.AddSingleton<IOrderReservationService, ServiceBusOrderReservationService>();
+}
+else
+{
+    var cfg = builder.Configuration.GetSection("OrderItemsReserver");
+    builder.Services.AddHttpClient<IOrderReservationService, HttpOrderReservationService>((sp, client) =>
+    {
+        var baseUrl = cfg["BaseUrl"]!;
+        client.BaseAddress = new Uri(baseUrl);
+
+        var key = cfg["FunctionKey"];
+        if (!string.IsNullOrWhiteSpace(key))
+            client.DefaultRequestHeaders.Add("x-functions-key", key);
+    });
+}
 
 // Consider Azure/AppService proxy headers (X-Forwarded-Proto / X-Forwarded-For)
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
